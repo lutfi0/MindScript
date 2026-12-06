@@ -240,6 +240,10 @@ export class KeyHoldWatcher {
     });
     child.stderr.on('data', (d: Buffer) => this.h.log('keyhold-stderr', d.toString('utf8').trim().slice(0, 300)));
     child.on('error', (err) => this.h.log('keyhold-error', err.message));
+    // Writing to a helper that died (e.g. across sleep/resume) raises EPIPE on
+    // stdin; unhandled, that is an uncaught exception in main. The exit handler
+    // below brings the helper back, so logging is enough here.
+    child.stdin.on('error', (err) => this.h.log('keyhold-stdin', err.message));
     child.on('exit', (code) => {
       if (this.child !== child) return;
       this.child = null;
@@ -256,7 +260,9 @@ export class KeyHoldWatcher {
   }
 
   private send(cmd: string): void {
-    this.child?.stdin.write(cmd + '\n');
+    const stdin = this.child?.stdin;
+    if (!stdin || stdin.destroyed || !stdin.writable) return;
+    stdin.write(cmd + '\n');
   }
 
   private onLine(line: string): void {
